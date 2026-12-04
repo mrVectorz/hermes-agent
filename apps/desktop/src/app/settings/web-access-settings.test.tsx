@@ -32,6 +32,7 @@ import { I18nProvider } from '@/i18n'
 import { en } from '@/i18n/en'
 import { queryClient } from '@/lib/query-client'
 import { $notifications, clearNotifications } from '@/store/notifications'
+import { $shellChoice } from '@/store/shell-variant'
 
 import { WebAccessSettings } from './web-access-settings'
 
@@ -69,10 +70,14 @@ function renderPane(status: WebAccessStatus) {
   )
 }
 
-beforeEach(() => queryClient.clear())
+beforeEach(() => {
+  $shellChoice.set(false)
+  queryClient.clear()
+})
 
 afterEach(() => {
   cleanup()
+  $shellChoice.set(null)
   clearNotifications()
   platform.browserHosted = false
   vi.clearAllMocks()
