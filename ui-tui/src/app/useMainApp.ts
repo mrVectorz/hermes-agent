@@ -42,6 +42,7 @@ import { DEFAULT_VOICE_RECORD_KEY, isMac, type ParsedVoiceRecordKey } from '../l
 import { markProgramResumeUserQuit } from '../lib/programResume.js'
 import { createResizeCoalescer } from '../lib/resizeCoalescer.js'
 import { asRpcResult, rpcErrorMessage } from '../lib/rpc.js'
+import { ringTerminalBell } from '../lib/terminalModes.js'
 import { terminalParityHints } from '../lib/terminalParity.js'
 import { formatAbandonedClarify, sameToolTrailGroup, toolTrailLabel } from '../lib/text.js'
 import { estimatedMsgHeight, messageHeightKey } from '../lib/virtualHeights.js'
@@ -777,21 +778,20 @@ export function useMainApp(gw: GatewayClient) {
     }
   }, [gw, sys, ui.sid, ui.gatewayConnected])
 
-  // Tab title: `⚠` waiting on approval/sudo/secret/clarify, `⏳` busy, `✓` idle.
-  // Format: `<marker> <session name> · <model> · <cwd>` — name/cwd omitted when absent.
+  // Retain the wait marker when Hermes needs input. The title hook animates only while working.
   const model = ui.info?.model?.replace(/^.*\//, '') ?? ''
-
-  const marker = overlay.approval || overlay.clarify || hasSensitivePrompt(overlay) ? '⚠' : ui.busy ? '⏳' : '✓'
-
+  const waiting = Boolean(overlay.approval || overlay.clarify || hasSensitivePrompt(overlay))
+  const spinning = ui.busy && !waiting && !DASHBOARD_TUI_MODE
+  const marker = waiting ? '⚠' : spinning ? '' : ui.busy ? '⏳' : '✓'
+  const tabName = ui.sessionTitle || 'Hermes'
   const tabCwd = ui.info?.cwd
 
   useTerminalTitle(
-    model
-      ? {
-          tab: composeTabTitle(marker, ui.sessionTitle, '', ''),
-          window: composeTabTitle(marker, ui.sessionTitle, model, tabCwd ? shortCwd(tabCwd, 24) : '')
-        }
-      : 'Hermes'
+    {
+      tab: composeTabTitle(marker, tabName, '', ''),
+      window: composeTabTitle(marker, tabName, model, tabCwd ? shortCwd(tabCwd, 24) : '')
+    },
+    spinning
   )
 
   useEffect(() => {
@@ -1086,8 +1086,8 @@ export function useMainApp(gw: GatewayClient) {
     () =>
       createServerRequestHandler({
         ringPromptBell: () => {
-          if (bellOnPrompt && stdout?.isTTY) {
-            stdout.write('\x07')
+          if (bellOnPrompt) {
+            ringTerminalBell(stdout)
           }
         },
         setStatus: status => patchUiState({ status })

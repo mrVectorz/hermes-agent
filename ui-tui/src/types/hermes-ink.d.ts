@@ -171,7 +171,7 @@ declare module '@hermes/ink' {
     readonly write: (data: string) => boolean
   }
   export function useTerminalFocus(): boolean
-  export function useTerminalTitle(title: string | TerminalTitlePair | null): void
+  export function useTerminalTitle(title: string | TerminalTitlePair | null, spinning?: boolean): void
   export interface TerminalTitlePair {
     tab?: string
     window?: string

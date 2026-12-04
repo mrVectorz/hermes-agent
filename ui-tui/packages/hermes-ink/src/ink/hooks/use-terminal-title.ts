@@ -1,8 +1,16 @@
+import { writeSync } from 'node:fs'
+
 import { useContext, useEffect } from 'react'
 import stripAnsi from 'strip-ansi'
 
-import { OSC, osc } from '../termio/osc.js'
+import { CLEAR_TERMINAL_TITLE, OSC, osc } from '../termio/osc.js'
 import { TerminalWriteContext } from '../useTerminalNotification.js'
+
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+const SAVE_TITLE = '\x1b[22;0t'
+const RESTORE_TITLE = CLEAR_TERMINAL_TITLE + '\x1b[23;0t'
+// eslint-disable-next-line no-control-regex -- title text must not terminate the OSC sequence.
+const cleanTitle = (title: string): string => stripAnsi(title).replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
 
 /**
  * Declaratively set the terminal tab/window title.
@@ -15,45 +23,77 @@ import { TerminalWriteContext } from '../useTerminalNotification.js'
  * left — a single long OSC 0 string leaves only the tail visible, while a
  * separate short OSC 1 keeps the session name readable.
  *
- * Pass `null` to opt out — the hook becomes a no-op and leaves the
- * terminal title untouched.
+ * Pass `null` to opt out. The original title is restored on opt-out and exit.
+ * `spinning` prefixes the title with an animated busy indicator.
  *
  * On Windows, uses `process.title` (classic conhost doesn't support OSC).
  */
-export function useTerminalTitle(title: string | TerminalTitlePair | null): void {
+export function useTerminalTitle(title: string | TerminalTitlePair | null, spinning = false): void {
   const writeRaw = useContext(TerminalWriteContext)
+  const enabled = title !== null && process.stdout.isTTY && process.env.TERM !== 'dumb'
+  const tab = typeof title === 'string' ? '' : (title?.tab ?? '')
+  const window = typeof title === 'string' ? title : (title?.window ?? '')
 
   useEffect(() => {
-    if (title === null || !writeRaw) {
+    if (!enabled || !writeRaw) {
       return
     }
 
-    if (process.platform === 'win32') {
-      const clean = stripAnsi(typeof title === 'string' ? title : (title.window ?? title.tab ?? ''))
-      process.title = clean
+    const previous = process.title
 
+    const restore = () => {
+      if (process.platform === 'win32') {
+        process.title = previous
+      } else {
+        try {
+          writeSync(process.stdout.fd, RESTORE_TITLE)
+        } catch {
+          // A closed terminal no longer has a title to restore.
+        }
+      }
+    }
+
+    if (process.platform !== 'win32') {
+      writeRaw(SAVE_TITLE)
+    }
+
+    process.once('exit', restore)
+
+    return () => {
+      process.off('exit', restore)
+      restore()
+    }
+  }, [enabled, writeRaw])
+
+  useEffect(() => {
+    if (!enabled || !writeRaw) {
       return
     }
 
-    if (typeof title === 'string') {
-      writeRaw(osc(OSC.SET_TITLE_AND_ICON, stripAnsi(title)))
+    const short = cleanTitle(tab)
+    const long = cleanTitle(window)
+    let frame = 0
 
-      return
+    const update = () => {
+      const prefix = spinning ? `${SPINNER[frame++ % SPINNER.length]} ` : ''
+
+      if (process.platform === 'win32') {
+        process.title = prefix + (long || short)
+      } else if (short && long) {
+        writeRaw(osc(OSC.SET_ICON, prefix + short) + osc(OSC.SET_TITLE, prefix + long))
+      } else {
+        writeRaw(osc(OSC.SET_TITLE_AND_ICON, prefix + (long || short)))
+      }
     }
 
-    // Separate tab (OSC 1) and window (OSC 2) titles so narrow tab bars
-    // show the short session name instead of a truncated tail.
-    const tab = stripAnsi(title.tab ?? '')
-    const window = stripAnsi(title.window ?? '')
+    update()
 
-    if (tab && window) {
-      writeRaw(osc(OSC.SET_ICON, tab) + osc(OSC.SET_TITLE, window))
-    } else if (window) {
-      writeRaw(osc(OSC.SET_TITLE_AND_ICON, window))
-    } else if (tab) {
-      writeRaw(osc(OSC.SET_TITLE_AND_ICON, tab))
+    if (spinning) {
+      const timer = setInterval(update, 150).unref()
+
+      return () => clearInterval(timer)
     }
-  }, [title, writeRaw])
+  }, [enabled, spinning, tab, window, writeRaw])
 }
 
 export interface TerminalTitlePair {

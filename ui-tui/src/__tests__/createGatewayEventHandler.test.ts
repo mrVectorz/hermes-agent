@@ -95,6 +95,33 @@ describe('createGatewayEventHandler', () => {
     patchUiState({ showReasoning: true })
   })
 
+  it.each(['xterm-256color', 'dumb'])('rings once for a successful turn on TERM=%s', term => {
+    vi.stubEnv('TERM', term)
+
+    try {
+      const write = vi.fn()
+      const ctx = buildCtx([])
+      ctx.system = { ...ctx.system, bellOnComplete: true, stdout: { isTTY: true, write } }
+      const onEvent = createGatewayEventHandler(ctx)
+      const emit = (type: string, payload: Record<string, unknown> = {}) => onEvent({ type, payload } as any)
+
+      emit('message.start')
+      emit('tool.start', { tool_id: '1', name: 'terminal' })
+      emit('tool.complete', { tool_id: '1', name: 'terminal' })
+      expect(write).not.toHaveBeenCalled()
+      emit('session.info', { running: false })
+      emit('message.complete', { status: 'complete', text: 'done' })
+      emit('message.complete', { status: 'complete', text: 'done' })
+      emit('message.start')
+      emit('message.complete', { status: 'interrupted', text: 'partial' })
+      emit('message.start')
+      emit('message.complete', { status: 'error', text: 'failed' })
+      expect(write.mock.calls).toEqual(term === 'dumb' ? [] : [['\x07']])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('displays generic errors without settling versioned execution', () => {
     const ctx = buildCtx([])
     const onEvent = createGatewayEventHandler(ctx)

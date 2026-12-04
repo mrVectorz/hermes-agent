@@ -14,9 +14,11 @@ _WARP_OK = {
 }
 
 
-def _ring(monkeypatch, *, flag_on, env, **kwargs):
+def _ring(monkeypatch, *, flag_on, env, tty=True, **kwargs):
     for key in _WARP_OK:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: tty)
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     written = []
@@ -32,6 +34,11 @@ def test_osc9_body_emitted_and_sanitized_only_when_flag_on(monkeypatch):
     out = _ring(monkeypatch, flag_on=True, env={}, context="approval\x1b\x07\x00\x7f!")
     assert out == "\a\x1b]9;Hermes: approval!\x07"
     assert _ring(monkeypatch, flag_on=False, env={}, context="approval") == ""
+
+
+def test_no_bell_on_redirected_stdout_or_dumb_terminal(monkeypatch):
+    assert _ring(monkeypatch, flag_on=True, env={}, tty=False, context="approval") == ""
+    assert _ring(monkeypatch, flag_on=True, env={"TERM": "dumb"}, context="approval") == ""
 
 
 def test_program_status_uses_st_and_encodes_safe_message():
@@ -191,6 +198,8 @@ def test_running_app_gets_bell_and_osc9_on_its_loop_never_a_second_tty_writer(mo
     app's output ON THE APP LOOP, never via a second writer from the calling thread."""
     for key in _WARP_OK:
         monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True)
     monkeypatch.setattr(terminal_notify, "write_tty", lambda seq: pytest.fail(f"stray tty write: {seq!r}"))
 
     class _Output:

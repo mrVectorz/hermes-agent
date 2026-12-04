@@ -16,6 +16,7 @@ import webbrowser
 
 from agent.i18n import t
 from hermes_cli.callbacks import prompt_for_secret
+from hermes_cli.tab_status import supports_tab_status
 from typing import Optional
 
 _TIMED_OUT = object()  # sentinel returned by _poll_modal_queue when the deadline passes
@@ -618,7 +619,8 @@ class CLIModalMixin:
         or ``display.bell_on_complete`` (end of turn); works over SSH. The same flag also emits the
         OSC 9 / Warp OSC 777 desktop notification; ``context`` is the short notification body."""
         flag = "bell_on_prompt" if prompt else "bell_on_complete"
-        if not getattr(self, flag, False) or getattr(self, "_terminal_io_broken", False):
+        if (not getattr(self, flag, False) or getattr(self, "_terminal_io_broken", False)
+                or not supports_tab_status(sys.stdout)):
             return
         from hermes_cli.cli_terminal_mixin import _run_on_app_loop, _write_terminal_sequence
         from hermes_cli.terminal_notify import notification_sequence, write_tty

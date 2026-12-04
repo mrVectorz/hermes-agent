@@ -17,6 +17,9 @@ from agent.i18n import t
 from agent.interrupt_compat import request_hard_interrupt
 from agent import terminal_image
 from contextlib import suppress
+from functools import partial
+from hermes_cli.cli_terminal_mixin import _write_terminal_sequence
+from hermes_cli.tab_status import TerminalTabStatus, supports_tab_status
 from hermes_constants import get_hermes_home
 from prompt_toolkit.application import Application
 from rich.markup import escape as _escape
@@ -27,6 +30,23 @@ logger = logging.getLogger("cli")
 
 class CLITuiRuntimeMixin:
     """Classic-TUI run loop phases: input processing, after-turn bookkeeping, startup banner/prewarm/maintenance, prompt_toolkit application build, signal handlers and shutdown."""
+
+    _tab_status: TerminalTabStatus | None = None
+
+    def _tui_start_tab_status(self) -> None:
+        if supports_tab_status(sys.stdout) and not self._terminal_io_broken:
+            self._tab_status = TerminalTabStatus(partial(_write_terminal_sequence, self._app))
+            self._tab_status.show(self._agent_running)
+
+    def _tui_sync_tab_status(self) -> None:
+        tab = self._tab_status
+        if tab is None:
+            return
+        loop = self._app.loop
+        if loop is not None:
+            # The input worker and prompt_toolkit paint on different threads.
+            with suppress(RuntimeError):  # the app loop may close as the worker settles
+                loop.call_soon_threadsafe(tab.show, self._agent_running)
 
     def _tui_process_loop(self):
         """REPL worker thread: drain ``_pending_input``, run idle housekeeping, dispatch each input."""
@@ -161,12 +181,13 @@ class CLITuiRuntimeMixin:
 
         self._program_turn_outcome = None
         self._agent_running = self._interactive_turn = True
-        self._sync_program_status()
-        self._sync_program_resume()
-        self._pet_turn_error = self._pet_reasoning = False
-        self._turn_summary_begin()
-        self._app.invalidate()
         try:
+            self._tui_sync_tab_status()
+            self._sync_program_status()
+            self._sync_program_resume()
+            self._pet_turn_error = self._pet_reasoning = False
+            self._turn_summary_begin()
+            self._app.invalidate()
             self.chat(notification_preview or user_input, images=submit_images or None, voice_input=is_voice_input)
         finally:
             self._tui_after_turn()
@@ -193,6 +214,7 @@ class CLITuiRuntimeMixin:
         """Post-turn bookkeeping after chat() returns (normal, error, or interrupt)."""
         from cli import _DIM, _RST, _cprint
         self._agent_running = self._pet_reasoning = False
+        self._tui_sync_tab_status()
         self._sync_program_status()  # setup failures and early returns land here too
         self._sync_program_resume()
         self._spinner_text = self._last_scrollback_tool = ""
@@ -541,6 +563,8 @@ class CLITuiRuntimeMixin:
         """Teardown after the app exits: interrupt agent, stop voice/pet, persist + close session, cleanup, exit summary."""
         from cli import _DIM, _RST, _cprint, _invoke_interrupted_session_end, _run_cleanup, set_approval_callback, set_secret_capture_callback, set_sudo_password_callback
         user_exit, self._should_exit = self._should_exit, True
+        if self._tab_status is not None:
+            self._tab_status.close()
         # First, before anything that can hang or be cut short by the exit watchdog: a pane back at its
         # shell must not keep listing Hermes as an agent (OSC 7501 idle/done outlive the process).
         self._clear_program_status()

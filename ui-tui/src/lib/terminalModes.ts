@@ -25,6 +25,12 @@ type ResettableStream = Pick<NodeJS.WriteStream, 'isTTY' | 'write'> & {
   fd?: number
 }
 
+export function ringTerminalBell(stdout: ResettableStream | undefined): void {
+  if (stdout?.isTTY && process.env.TERM !== 'dumb') {
+    stdout.write('\x07')
+  }
+}
+
 /** Native mode leaves its frame in the primary buffer; wipe it on exit so the shell prompt starts clean. */
 export function clearNativeTuiFrame(stream: ResettableStream = process.stdout): boolean {
   if (!stream.isTTY) {

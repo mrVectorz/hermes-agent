@@ -48,9 +48,8 @@ export const fmtProjectCwdBranch = (cwd: string, branch: null | string, projectN
  *   `<marker> <session name> · <model> · <cwd>`
  *
  * The session name and cwd are each omitted when empty, and a long session
- * name is truncated. The marker is always glued to the first present segment
- * with a plain space (not a ` · ` separator). When no model is known yet the
- * caller should fall back to a plain brand string instead of calling this.
+ * name is truncated. A nonempty marker is separated from the first segment
+ * by a single space.
  */
 export const composeTabTitle = (
   marker: string,
@@ -64,5 +63,5 @@ export const composeTabTitle = (
 
   const segments = [shortName, model, cwd].filter(Boolean)
 
-  return segments.length ? `${marker} ${segments.join(' · ')}` : marker
+  return [marker, segments.join(' · ')].filter(Boolean).join(' ')
 }

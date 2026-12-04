@@ -59,6 +59,18 @@ hermes -w                         # Interactive mode in worktree
 hermes -w -z "Fix issue #123"     # Single query in worktree
 ```
 
+### Terminal tab status and completion bell
+
+In `hermes --cli` and `hermes --tui`, the terminal tab title animates while a turn
+is running and displays a check mark when the prompt is ready again. The TUI
+displays a warning marker when it needs input. Hermes restores the previous
+title on exit when the terminal supports title saving, and clears it otherwise.
+
+To ring the terminal bell once after a successful foreground turn, run
+`hermes config set display.bell_on_complete true`. Your terminal's audible bell
+setting controls whether you hear a sound. Interrupting a turn does not ring the
+completion bell.
+
 ### Worktree cleanup
 
 `hermes -w` sessions create disposable worktrees under `<repo>/.worktrees/`.
